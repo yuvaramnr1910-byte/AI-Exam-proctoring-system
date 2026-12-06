@@ -50,10 +50,7 @@
   <canvas id="captureCanvas" style="display:none;"></canvas>
 
   <script type="module">
-    const CDN = "https://" + "cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
-    const MODEL = "https://" + "https://googleapis.com";
-
-    const { FaceLandmarker, FilesetResolver } = await import(CDN + "/vision_bundle.mjs");
+    import { FaceLandmarker, FilesetResolver } from "https://jsdelivr.net";
 
     const startBtn = document.getElementById("startBtn");
     const video = document.getElementById("webcam");
@@ -94,18 +91,20 @@
       const ctx = captureCanvas.getContext("2d");
       ctx.translate(captureCanvas.width, 0);
       ctx.scale(-1, 1);
-      ctx.drawImage(video, 0, 0);
-      evidenceImg.src = captureCanvas.toDataURL("image/png");
+      ctx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
+      evidenceImg.src = captureCanvas.toDataURL("image/jpeg");
       evidenceImg.style.display = "block";
       evidenceTime.textContent = "Captured at: " + new Date().toLocaleTimeString();
     }
 
-    async function initModel() {
+    async function initAI() {
       try {
-        const vision = await FilesetResolver.forVisionTasks(CDN + "/wasm");
+        const vision = await FilesetResolver.forVisionTasks(
+          "https://jsdelivr.net"
+        );
         faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
           baseOptions: {
-            modelAssetPath: MODEL,
+            modelAssetPath: "https://googleapis.com",
             delegate: "GPU"
           },
           outputFaceBlendshapes: true,
@@ -115,101 +114,116 @@
         startBtn.disabled = false;
         startBtn.textContent = "Start Proctoring";
       } catch (err) {
-        startBtn.textContent = "Error: " + err.message;
-        console.error(err);
+        startBtn.textContent = "Error loading AI: " + err.message;
       }
+    }
+
+    function showAlert(msg) {
+      alertBanner.textContent = "⚠️ " + msg;
+      alertBanner.style.display = "block";
+      videoBox.style.borderColor = "#ef4444";
+      playAlarm();
+    }
+
+    function clearAlert() {
+      alertBanner.style.display = "none";
+      videoBox.style.borderColor = "#22c55e";
+    }
+
+    async function predictLoop() {
+      if (!running) return;
+      if (video.readyState >= 2) {
+        const results = faceLandmarker.detectForVideo(video, performance.now());
+        const faces = results.faceLandmarks || [];
+        const blendshapes = results.faceBlendshapes || [];
+
+        personStatus.textContent = faces.length;
+        personStatus.className = faces.length === 1 ? "ok" : "warn";
+
+        if (faces.length === 0) {
+          turnStartTime = null;
+          eyesClosedStartTime = null;
+          headStatus.textContent = "No Face";
+          headStatus.className = "warn";
+          eyeStatus.textContent = "-";
+          showAlert("NO CANDIDATE DETECTED!");
+        } else if (faces.length > 1) {
+          turnStartTime = null;
+          eyesClosedStartTime = null;
+          headStatus.textContent = "Multiple Faces";
+          headStatus.className = "warn";
+          showAlert(`VIOLATION: ${faces.length} PEOPLE DETECTED!`);
+          captureEvidence();
+        } else {
+          const lm = faces[0];
+          const rightEye = lm[33];
+          const leftEye = lm[263];
+          const nose = lm[1];
+
+          const eyeMidX = (rightEye.x + leftEye.x) / 2;
+          const eyeDist = Math.abs(leftEye.x - rightEye.x) + 1e-5;
+          const turnRatio = Math.abs(nose.x - eyeMidX) / eyeDist;
+
+          let eyeBlinkScore = 0;
+          if (blendshapes.length > 0) {
+            const cats = blendshapes[0].categories;
+            const leftBlink = cats.find(c => c.categoryName === "eyeBlinkLeft")?.score || 0;
+            const rightBlink = cats.find(c => c.categoryName === "eyeBlinkRight")?.score || 0;
+            eyeBlinkScore = (leftBlink + rightBlink) / 2;
+          }
+
+          if (turnRatio > 0.35) {
+            eyesClosedStartTime = null;
+            if (!turnStartTime) turnStartTime = Date.now();
+            const elapsed = (Date.now() - turnStartTime) / 1000;
+            headStatus.textContent = `Turned (${elapsed.toFixed(1)}s)`;
+            headStatus.className = "warn";
+            if (elapsed >= 1.5) {
+              showAlert("HEAD TURN VIOLATION (>1.5s)!");
+            } else {
+              clearAlert();
+            }
+          } else {
+            turnStartTime = null;
+            headStatus.textContent = "Forward";
+            headStatus.className = "ok";
+
+            if (eyeBlinkScore > 0.52) {
+              if (!eyesClosedStartTime) eyesClosedStartTime = Date.now();
+              const closedElapsed = (Date.now() - eyesClosedStartTime) / 1000;
+              eyeStatus.textContent = `Closed (${closedElapsed.toFixed(1)}s)`;
+              eyeStatus.className = "warn";
+              if (closedElapsed >= 5.0) {
+                showAlert("DROWSINESS ALERT: EYES CLOSED (>5.0s)!");
+              } else {
+                clearAlert();
+              }
+            } else {
+              eyesClosedStartTime = null;
+              eyeStatus.textContent = "Open";
+              eyeStatus.className = "ok";
+              clearAlert();
+            }
+          }
+        }
+      }
+      requestAnimationFrame(predictLoop);
     }
 
     startBtn.addEventListener("click", async () => {
-      if (audioCtx.state === "suspended") await audioCtx.resume();
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: true });
         video.srcObject = stream;
-        video.addEventListener("loadeddata", () => {
-          running = true;
-          startBtn.style.display = "none";
-          predictWebcam();
-        });
+        running = true;
+        startBtn.disabled = true;
+        startBtn.textContent = "Proctoring Active";
+        predictLoop();
       } catch (err) {
-        alert("Camera access denied or webcam shutter is closed!");
+        alert("Camera access denied: " + err.message);
       }
     });
 
-    async function predictWebcam() {
-      if (!running) return;
-      const results = faceLandmarker.detectForVideo(video, performance.now());
-      const faces = results.faceLandmarks || [];
-      const blendshapes = results.faceBlendshapes || [];
-      const now = performance.now();
-      let activeAlert = null;
-
-      // 1. 2-Person Detection
-      personStatus.textContent = faces.length;
-      if (faces.length >= 2) {
-        personStatus.className = "warn";
-        activeAlert = "MULTIPLE PERSONS DETECTED (" + faces.length + ")!";
-        captureEvidence();
-      } else {
-        personStatus.className = "ok";
-      }
-
-      // 2. Side/Back Turn (1.5s)
-      let lookingAway = false;
-      if (faces.length === 0) {
-        lookingAway = true;
-      } else {
-        const lm = faces[0];
-        const nose = lm[1], leftCheek = lm[234], rightCheek = lm[454];
-        const faceWidth = Math.abs(rightCheek.x - leftCheek.x);
-        const noseOffset = Math.abs(nose.x - (leftCheek.x + rightCheek.x) / 2);
-        if (faceWidth > 0 && (noseOffset / faceWidth) > 0.28) lookingAway = true;
-      }
-
-      if (lookingAway) {
-        if (!turnStartTime) turnStartTime = now;
-        headStatus.textContent = `Turned (${((now - turnStartTime) / 1000).toFixed(1)}s)`;
-        headStatus.className = "warn";
-        if (now - turnStartTime >= 1500 && !activeAlert) activeAlert = "LOOKING AWAY / SIDE TURN ALERT!";
-      } else {
-        turnStartTime = null;
-        headStatus.textContent = "Forward";
-        headStatus.className = "ok";
-      }
-
-      // 3. Closed-Eyes Drowsiness (5.0s)
-      if (faces.length >= 1 && blendshapes.length >= 1) {
-        const cats = blendshapes[0].categories;
-        const leftBlink = cats.find(c => c.categoryName === "eyeBlinkLeft")?.score || 0;
-        const rightBlink = cats.find(c => c.categoryName === "eyeBlinkRight")?.score || 0;
-        if (leftBlink > 0.5 && rightBlink > 0.5) {
-          if (!eyesClosedStartTime) eyesClosedStartTime = now;
-          eyeStatus.textContent = `Closed (${((now - eyesClosedStartTime) / 1000).toFixed(1)}s)`;
-          eyeStatus.className = "warn";
-          if (now - eyesClosedStartTime >= 5000 && !activeAlert) activeAlert = "DROWSINESS ALERT: WAKE UP!";
-        } else {
-          eyesClosedStartTime = null;
-          eyeStatus.textContent = "Open";
-          eyeStatus.className = "ok";
-        }
-      } else {
-        eyesClosedStartTime = null;
-        eyeStatus.textContent = "-";
-      }
-
-      if (activeAlert) {
-        alertBanner.textContent = "⚠️ " + activeAlert;
-        alertBanner.style.display = "block";
-        videoBox.style.borderColor = "#ef4444";
-        playAlarm();
-      } else {
-        alertBanner.style.display = "none";
-        videoBox.style.borderColor = "#22c55e";
-      }
-
-      requestAnimationFrame(predictWebcam);
-    }
-
-    initModel();
+    initAI();
   </script>
 </body>
 </html>
