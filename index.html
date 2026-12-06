@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Exam Proctoring & Drowsiness Detection</title>
+  <title>AI Exam Proctoring (Python + YuNet)</title>
   <style>
     body { font-family: 'Segoe UI', sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; text-align: center; }
     h1 { color: #38bdf8; margin-bottom: 5px; font-size: 1.8rem; }
@@ -24,9 +24,9 @@
 <body>
 
   <h1>AI Exam Proctoring & Drowsiness Detection</h1>
-  <div class="subtitle">1.5s Side/Back Turn Alert | 5.0s Closed-Eyes Alert | Instant 2-Person Evidence</div>
+  <div class="subtitle">Powered by Python + OpenCV YuNet AI Backend</div>
 
-  <button id="startBtn" disabled>Loading AI Model...</button>
+  <button id="startBtn">Start Proctoring</button>
 
   <div class="main-container">
     <div class="video-box" id="videoBox">
@@ -35,7 +35,7 @@
     </div>
 
     <div class="panel">
-      <h3 style="margin-top:0; color:#38bdf8;">Live Monitoring Status</h3>
+      <h3 style="margin-top:0; color:#38bdf8;">Live Python AI Status</h3>
       <div class="status-item"><span>Persons Detected:</span><span id="personStatus" class="ok">0</span></div>
       <div class="status-item"><span>Head Position:</span><span id="headStatus" class="ok">Forward</span></div>
       <div class="status-item"><span>Eye State:</span><span id="eyeStatus" class="ok">Open</span></div>
@@ -49,9 +49,7 @@
 
   <canvas id="captureCanvas" style="display:none;"></canvas>
 
-  <script type="module">
-    import { FaceLandmarker, FilesetResolver } from "https://jsdelivr.net";
-
+  <script>
     const startBtn = document.getElementById("startBtn");
     const video = document.getElementById("webcam");
     const alertBanner = document.getElementById("alertBanner");
@@ -63,7 +61,8 @@
     const evidenceTime = document.getElementById("evidenceTime");
     const captureCanvas = document.getElementById("captureCanvas");
 
-    let faceLandmarker, running = false, turnStartTime = null, eyesClosedStartTime = null, lastEvidenceTime = 0, lastBeepTime = 0;
+    const sessionId = "user_" + Math.random().toString(36).substring(2, 10);
+    let running = false, lastBeepTime = 0, lastEvidenceTime = 0;
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
     function playAlarm() {
@@ -82,132 +81,55 @@
       osc.stop(audioCtx.currentTime + 0.3);
     }
 
-    function captureEvidence() {
-      const now = Date.now();
-      if (now - lastEvidenceTime < 4000) return;
-      lastEvidenceTime = now;
-      captureCanvas.width = video.videoWidth;
-      captureCanvas.height = video.videoHeight;
-      const ctx = captureCanvas.getContext("2d");
-      ctx.translate(captureCanvas.width, 0);
-      ctx.scale(-1, 1);
-      ctx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
-      evidenceImg.src = captureCanvas.toDataURL("image/jpeg");
-      evidenceImg.style.display = "block";
-      evidenceTime.textContent = "Captured at: " + new Date().toLocaleTimeString();
-    }
-
-    async function initAI() {
-      try {
-        const vision = await FilesetResolver.forVisionTasks(
-          "https://jsdelivr.net"
-        );
-        faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: "https://googleapis.com",
-            delegate: "GPU"
-          },
-          outputFaceBlendshapes: true,
-          runningMode: "VIDEO",
-          numFaces: 3
-        });
-        startBtn.disabled = false;
-        startBtn.textContent = "Start Proctoring";
-      } catch (err) {
-        startBtn.textContent = "Error loading AI: " + err.message;
-      }
-    }
-
-    function showAlert(msg) {
-      alertBanner.textContent = "⚠️ " + msg;
-      alertBanner.style.display = "block";
-      videoBox.style.borderColor = "#ef4444";
-      playAlarm();
-    }
-
-    function clearAlert() {
-      alertBanner.style.display = "none";
-      videoBox.style.borderColor = "#22c55e";
-    }
-
-    async function predictLoop() {
+    async function sendFrame() {
       if (!running) return;
       if (video.readyState >= 2) {
-        const results = faceLandmarker.detectForVideo(video, performance.now());
-        const faces = results.faceLandmarks || [];
-        const blendshapes = results.faceBlendshapes || [];
+        captureCanvas.width = 480;
+        captureCanvas.height = 360;
+        const ctx = captureCanvas.getContext("2d");
+        ctx.translate(captureCanvas.width, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
+        const frameData = captureCanvas.toDataURL("image/jpeg", 0.7);
 
-        personStatus.textContent = faces.length;
-        personStatus.className = faces.length === 1 ? "ok" : "warn";
+        try {
+          const res = await fetch("/analyze", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ image: frameData, session_id: sessionId })
+          });
+          const data = await res.json();
 
-        if (faces.length === 0) {
-          turnStartTime = null;
-          eyesClosedStartTime = null;
-          headStatus.textContent = "No Face";
-          headStatus.className = "warn";
-          eyeStatus.textContent = "-";
-          showAlert("NO CANDIDATE DETECTED!");
-        } else if (faces.length > 1) {
-          turnStartTime = null;
-          eyesClosedStartTime = null;
-          headStatus.textContent = "Multiple Faces";
-          headStatus.className = "warn";
-          showAlert(`VIOLATION: ${faces.length} PEOPLE DETECTED!`);
-          captureEvidence();
-        } else {
-          const lm = faces[0];
-          const rightEye = lm[33];
-          const leftEye = lm[263];
-          const nose = lm[1];
+          personStatus.textContent = data.persons;
+          personStatus.className = data.persons === 1 ? "ok" : "warn";
 
-          const eyeMidX = (rightEye.x + leftEye.x) / 2;
-          const eyeDist = Math.abs(leftEye.x - rightEye.x) + 1e-5;
-          const turnRatio = Math.abs(nose.x - eyeMidX) / eyeDist;
+          headStatus.textContent = data.head;
+          headStatus.className = data.head === "Forward" ? "ok" : "warn";
 
-          let eyeBlinkScore = 0;
-          if (blendshapes.length > 0) {
-            const cats = blendshapes[0].categories;
-            const leftBlink = cats.find(c => c.categoryName === "eyeBlinkLeft")?.score || 0;
-            const rightBlink = cats.find(c => c.categoryName === "eyeBlinkRight")?.score || 0;
-            eyeBlinkScore = (leftBlink + rightBlink) / 2;
-          }
+          eyeStatus.textContent = data.eyes;
+          eyeStatus.className = data.eyes === "Open" ? "ok" : "warn";
 
-          if (turnRatio > 0.35) {
-            eyesClosedStartTime = null;
-            if (!turnStartTime) turnStartTime = Date.now();
-            const elapsed = (Date.now() - turnStartTime) / 1000;
-            headStatus.textContent = `Turned (${elapsed.toFixed(1)}s)`;
-            headStatus.className = "warn";
-            if (elapsed >= 1.5) {
-              showAlert("HEAD TURN VIOLATION (>1.5s)!");
-            } else {
-              clearAlert();
-            }
+          if (data.alert) {
+            alertBanner.textContent = "⚠️ " + data.alert;
+            alertBanner.style.display = "block";
+            videoBox.style.borderColor = "#ef4444";
+            playAlarm();
           } else {
-            turnStartTime = null;
-            headStatus.textContent = "Forward";
-            headStatus.className = "ok";
-
-            if (eyeBlinkScore > 0.52) {
-              if (!eyesClosedStartTime) eyesClosedStartTime = Date.now();
-              const closedElapsed = (Date.now() - eyesClosedStartTime) / 1000;
-              eyeStatus.textContent = `Closed (${closedElapsed.toFixed(1)}s)`;
-              eyeStatus.className = "warn";
-              if (closedElapsed >= 5.0) {
-                showAlert("DROWSINESS ALERT: EYES CLOSED (>5.0s)!");
-              } else {
-                clearAlert();
-              }
-            } else {
-              eyesClosedStartTime = null;
-              eyeStatus.textContent = "Open";
-              eyeStatus.className = "ok";
-              clearAlert();
-            }
+            alertBanner.style.display = "none";
+            videoBox.style.borderColor = "#22c55e";
           }
+
+          if (data.capture_evidence && (Date.now() - lastEvidenceTime > 4000)) {
+            lastEvidenceTime = Date.now();
+            evidenceImg.src = frameData;
+            evidenceImg.style.display = "block";
+            evidenceTime.textContent = "Captured at: " + new Date().toLocaleTimeString();
+          }
+        } catch (err) {
+          console.error("Server error:", err);
         }
       }
-      requestAnimationFrame(predictLoop);
+      setTimeout(sendFrame, 300);
     }
 
     startBtn.addEventListener("click", async () => {
@@ -216,14 +138,12 @@
         video.srcObject = stream;
         running = true;
         startBtn.disabled = true;
-        startBtn.textContent = "Proctoring Active";
-        predictLoop();
+        startBtn.textContent = "Python AI Active";
+        sendFrame();
       } catch (err) {
-        alert("Camera access denied: " + err.message);
+        alert("Camera error: " + err.message);
       }
     });
-
-    initAI();
   </script>
 </body>
 </html>
