@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Exam Proctoring & Drowsiness Detection</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+    body { background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+    h1 { color: #38bdf8; font-size: 1.6rem; text-align: center; margin-bottom: 8px; }
+    p.sub { color: #94a3b8; font-size: 0.95rem; text-align: center; margin-bottom: 18px; }
+    .controls { margin-bottom: 16px; display: flex; gap: 12px; }
+    button { padding: 12px 24px; font-size: 1rem; font-weight: bold; border: none; border-radius: 8px; cursor: pointer; }
+    #startBtn { background: #22c55e; color: #052e16; }
+    #startBtn:disabled { background: #475569; color: #cbd5e1; cursor: not-allowed; }
+    .video-box { position: relative; width: 100%; max-width: 680px; border-radius: 12px; overflow: hidden; border: 2px solid #334155; background: #000; }
+    video { display: none; }
+    canvas { width: 100%; height: auto; display: block; }
+    .evidence-section { width: 100%; max-width: 680px; margin-top: 25px; }
+    .evidence-section h2 { color: #38bdf8; font-size: 1.2rem; margin-bottom: 12px; border-left: 4px solid #38bdf8; padding-left: 10px; }
+    .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 15px; }
+    .ev-card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 10px; text-align: center; }
+    .ev-card img { width: 100%; border-radius: 6px; margin-bottom: 8px; }
+    .ev-card a { display: inline-block; padding: 6px 14px; background: #38bdf8; color: #0f172a; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+
+  <h1>AI Exam Proctoring & Drowsiness Detection</h1>
+  <p class="sub">1.5s Side/Back Turn Alert | 5.0s Closed-Eyes Alert | Instant 2-Person Evidence Capture</p>
+
+  <div class="controls">
+    <button id="startBtn">Loading AI Model...</button>
+  </div>
+
+  <div class="video-box">
+    <video id="webcam" autoplay playsinline></video>
+    <canvas id="output_canvas" width="640" height="480"></canvas>
+  </div>
+
+  <div class="evidence-section">
+    <h2>Captured Violation Screenshots (With Date & Time)</h2>
+    <div class="gallery" id="gallery"></div>
+  </div>
+
+  <script type="module">
+    import { FaceLandmarker, FilesetResolver } from "https://jsdelivr.net";
+
+    const video = document.getElementById("webcam");
+    const canvas = document.getElementById("output_canvas");
+    const ctx = canvas.getContext("2d");
+    const startBtn = document.getElementById("startBtn");
+    const gallery = document.getElementById("gallery");
+
+    let faceLandmarker;
+    let running = false;
+    let sideStartTime = null;
+    let sleepStartTime = null;
+    let lastScreenshotTime = 0;
+    let wasMultiplePeople = false;
+
+    const SIDE_LIMIT = 1.5;   // 1.5 seconds for peeking sideways or turning back
+    const SLEEP_LIMIT = 5.0;  // 5.0 seconds for closing both eyes
+
+    // Initialize MediaPipe FaceLandmarker
+    async function initAI() {
+      const vision = await FilesetResolver.forVisionTasks("https://jsdelivr.net");
+      faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: "https://googleapis.com",
+          delegate: "GPU"
+        },
+        outputFaceBlendshapes: true,
+        runningMode: "VIDEO",
+        numFaces: 3
+      });
+      startBtn.innerText = "Start Camera";
+      startBtn.disabled = false;
+    }
+    initAI();
+
+    // Browser Beep Alarm
+    let audioCtx;
+    let lastBeep = 0;
+    function playAlarm() {
+      const now = Date.now();
+      if (now - lastBeep < 800) return;
+      lastBeep = now;
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(1000, audioCtx.currentTime);
+      osc.connect(audioCtx.destination);
+      osc.start();
+      setTimeout(() => osc.stop(), 450);
+    }
+
+    // Save Evidence Screenshot with Date & Time Stamp
+    function captureEvidence(reason, immediate = false) {
+      const now = Date.now();
+      if (!immediate && (now - lastScreenshotTime < 3000)) return;
+      lastScreenshotTime = now;
+
+      const tempCanvas = document.createElement("canvas");
+      tempCanvas.width = canvas.width;
+      tempCanvas.height = canvas.height;
+      const tCtx = tempCanvas.getContext("2d");
+      tCtx.drawImage(canvas, 0, 0);
+
+      const dt = new Date();
+      const stamp = `Date: ${dt.toLocaleDateString()} | Time: ${dt.toLocaleTimeString()} | ${reason}`;
+      tCtx.fillStyle = "rgba(0, 0, 0, 0.85)";
+      tCtx.fillRect(0, tempCanvas.height - 40, tempCanvas.width, 40);
+      tCtx.fillStyle = "#ffffff";
+      tCtx.font = "bold 15px Segoe UI";
+      tCtx.fillText(stamp, 14, tempCanvas.height - 14);
+
+      const dataUrl = tempCanvas.toDataURL("image/jpeg", 0.9);
+      const card = document.createElement("div");
+      card.className = "ev-card";
+      card.innerHTML = `<img src="${dataUrl}" /><a href="${dataUrl}" download="${reason}_${Date.now()}.jpg">Download Evidence</a>`;
+      gallery.prepend(card);
+    }
+
+    startBtn.addEventListener("click", async () => {
+      if (running) return;
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+      video.srcObject = stream;
+      video.addEventListener("loadeddata", () => {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        running = true;
+        startBtn.innerText = "Monitoring Active";
+        startBtn.disabled = true;
+        predictWebcam();
+      });
+    });
+
+    function predictWebcam() {
+      if (!running) return;
+
+      // Mirror draw video frame
+      ctx.save();
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
+      ctx.restore();
+
+      const results = faceLandmarker.detectForVideo(video, performance.now());
+      const faces = results.faceLandmarks || [];
+
+      let statusText = "Status: Normal (Focused)";
+      let boxColor = "#22c55e"; // Green
+      let triggerAlarm = false;
+
+      if (faces.length > 1) {
+        // 1. Multiple People Detected -> Instant Alert & Screenshot
+        sideStartTime = null;
+        sleepStartTime = null;
+        statusText = `VIOLATION: ${faces.length} People Detected!`;
+        boxColor = "#ef4444"; // Red
+        triggerAlarm = true;
+
+        faces.forEach((lm, idx) => {
+          const xs = lm.map(p => (1 - p.x) * canvas.width);
+          const ys = lm.map(p => p.y * canvas.height);
+          const minX = Math.min(...xs), maxX = Math.max(...xs);
+          const minY = Math.min(...ys), maxY = Math.max(...ys);
+          ctx.strokeStyle = "#ef4444";
+          ctx.lineWidth = 4;
+          ctx.strokeRect(minX, minY, maxX - minX, maxY - minY);
+          ctx.fillStyle = "#ef4444";
+          ctx.font = "bold 18px Segoe UI";
+          ctx.fillText(`Person ${idx + 1}`, minX, Math.max(minY - 8, 70));
+        });
+
+        drawBanner(statusText, boxColor);
+        captureEvidence("2_People_Detected", !wasMultiplePeople);
+        wasMultiplePeople = true;
+
+      } else if (faces.length === 1) {
+        wasMultiplePeople = false;
+        const lm = faces[0];
+        const xs = lm.map(p => (1 - p.x) * canvas.width);
+        const ys = lm.map(p => p.y * canvas.height);
+        const minX = Math.min(...xs), maxX = Math.max(...xs);
+        const minY = Math.min(...ys), maxY = Math.max(...ys);
+
+        // Head turn check (Nose landmark 1 vs Left/Right face edges 234 & 454)
+        const noseX = (1 - lm[1].x) * canvas.width;
+        const leftEdgeX = (1 - lm[454].x) * canvas.width;
+        const rightEdgeX = (1 - lm[234].x) * canvas.width;
+        const faceCenterX = (leftEdgeX + rightEdgeX) / 2;
+        const faceWidth = Math.abs(rightEdgeX - leftEdgeX) + 1e-5;
+        const turnRatio = Math.abs(noseX - faceCenterX) / faceWidth;
+
+        // Vertical check (Looking down to read / up to think)
+        const noseY = lm[1].y * canvas.height;
+        const eyeY = ((lm[33].y + lm[263].y) / 2) * canvas.height;
+        const verticalRatio = (noseY - eyeY) / faceWidth;
+
+        // Eye closure check using Blendshapes
+        const shapes = results.faceBlendshapes[0]?.categories || [];
+        const blinkL = shapes.find(c => c.categoryName === "eyeBlinkLeft")?.score || 0;
+        const blinkR = shapes.find(c => c.categoryName === "eyeBlinkRight")?.score || 0;
+        const eyesClosed = (blinkL > 0.52 && blinkR > 0.52);
+
+        if (turnRatio > 0.26) {
+          // Sideways peeking -> 1.5s limit
+          sleepStartTime = null;
+          if (!sideStartTime) sideStartTime = Date.now();
+          const elapsed = (Date.now() - sideStartTime) / 1000;
+          if (elapsed >= SIDE_LIMIT) {
+            statusText = `VIOLATION: Looking Sideways (${elapsed.toFixed(1)}s)`;
+            boxColor = "#ef4444";
+            triggerAlarm = true;
+            drawFaceBox(minX, minY, maxX - minX, maxY - minY, boxColor);
+            drawBanner(statusText, boxColor);
+            captureEvidence("Looking_Sideways");
+          } else {
+            statusText = `Warning: Looking Sideways (${elapsed.toFixed(1)}s / ${SIDE_LIMIT}s)`;
+            boxColor = "#f97316";
+          }
+        } else if (verticalRatio > 0.34 || verticalRatio < 0.12) {
+          // Looking down (question paper) or looking up (thinking) -> Allowed
+          sideStartTime = null;
+          sleepStartTime = null;
+          statusText = "Status: Reading / Thinking (Allowed)";
+          boxColor = "#22c55e";
+} else if (eyesClosed) {
+// Both eyes closed in front of screen -> 5.0s limit
+sideStartTime = null;
+if (!sleepStartTime) sleepStartTime = Date.now();
+const elapsedSleep = (Date.now() - sleepStartTime) / 1000;
+if (elapsedSleep >= SLEEP_LIMIT) {
+statusText = VIOLATION: Eyes Closed / Sleeping (${elapsedSleep.toFixed(1)}s);
+boxColor = "#ef4444";
+triggerAlarm = true;
+drawFaceBox(minX, minY, maxX - minX, maxY - minY, boxColor);
+drawBanner(statusText, boxColor);
+captureEvidence("Eyes_Closed_Sleeping");
+} else {
+statusText = Warning: Eyes Closed (${elapsedSleep.toFixed(1)}s / ${SLEEP_LIMIT}s);
+boxColor = "#f97316";
+}
+          } else {
+sideStartTime = null;
+sleepStartTime = null;
+statusText = "Status: Normal (Focused)";
+boxColor = "#22c55e";
+}
+drawFaceBox(minX, minY, maxX - minX, maxY - minY, boxColor);
+} else {
+// Turned back / Face not visible -> 1.5s limit
+wasMultiplePeople = false;
+sleepStartTime = null;
+if (!sideStartTime) sideStartTime = Date.now();
+const elapsedAway = (Date.now() - sideStartTime) / 1000;
+        if (elapsedAway >= SIDE_LIMIT) {
+statusText = VIOLATION: Turned Back / Missing (${elapsedAway.toFixed(1)}s);
+boxColor = "#ef4444";
+triggerAlarm = true;
+drawBanner(statusText, boxColor);
+captureEvidence("Turned_Back_Or_Missing");
+} else {
+statusText = Warning: Face Not Visible (${elapsedAway.toFixed(1)}s / ${SIDE_LIMIT}s);
+boxColor = "#f97316";
+}
+}
+if (triggerAlarm) playAlarm();
+drawBanner(statusText, boxColor);
+requestAnimationFrame(predictWebcam);
+}
+function drawFaceBox(x, y, w, h, color) {
+ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+ctx.strokeRect(x, y, w, h);
+}
+function drawBanner(text, color) {
+ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
+ctx.fillRect(10, 10, canvas.width - 20, 44);
+ctx.fillStyle = color;
+ctx.font = "bold 18px Segoe UI";
+ctx.fillText(text, 22, 38);
+}
+    
+          
