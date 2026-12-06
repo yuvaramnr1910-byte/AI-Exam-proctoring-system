@@ -16,9 +16,6 @@ detector = cv2.FaceDetectorYN.create(
     top_k=5000
 )
 
-eye_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_eye.xml')
-clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
-
 # State tracking per session
 sessions = {}
 
@@ -96,8 +93,6 @@ def analyze():
         response["capture_evidence"] = True
     else:
         face = faces[0]
-        box = list(map(int, face[:4]))
-        fx, fy, fw, fh = max(0, box[0]), max(0, box[1]), box[2], box[3]
         right_eye = face[4:6]
         left_eye = face[6:8]
         nose = face[8:10]
@@ -118,21 +113,28 @@ def analyze():
             state["side_start"] = None
             response["head"] = "Forward"
 
-            # Eye detection inside upper face ROI
-            roi_gray = gray[fy:fy + int(fh * 0.65), fx:fx + fw]
-            if roi_gray.size > 0:
-                roi_enhanced = clahe.apply(roi_gray)
-                eyes = eye_cascade.detectMultiScale(roi_enhanced, scaleFactor=1.1, minNeighbors=5, minSize=(20, 20))
-                if len(eyes) == 0:
-                    if state["sleep_start"] is None:
-                        state["sleep_start"] = time.time()
-                    sleep_elapsed = time.time() - state["sleep_start"]
-                    response["eyes"] = f"Closed ({sleep_elapsed:.1f}s)"
-                    if sleep_elapsed >= SLEEP_TIME_LIMIT:
-                        response["alert"] = "DROWSINESS ALERT: EYES CLOSED (>5.0s)!"
-                else:
-                    state["sleep_start"] = None
-                    response["eyes"] = "Open"
+            # Eye closure check using eye patch contrast around YuNet eye landmarks
+            patch_r = max(8, int(eye_dist * 0.18))
+            rx, ry = int(right_eye[0]), int(right_eye[1])
+            lx, ly = int(left_eye[0]), int(left_eye[1])
+
+            r_patch = gray[max(0, ry - patch_r):min(h, ry + patch_r), max(0, rx - patch_r):min(w, rx + patch_r)]
+            l_patch = gray[max(0, ly - patch_r):min(h, ly + patch_r), max(0, lx - patch_r):min(w, lx + patch_r)]
+
+            r_std = float(np.std(r_patch)) if r_patch.size > 0 else 25.0
+            l_std = float(np.std(l_patch)) if l_patch.size > 0 else 25.0
+
+            # Closed eyes have significantly lower pixel contrast than open iris/sclera
+            if r_std < 14.0 and l_std < 14.0:
+                if state["sleep_start"] is None:
+                    state["sleep_start"] = time.time()
+                sleep_elapsed = time.time() - state["sleep_start"]
+                response["eyes"] = f"Closed ({sleep_elapsed:.1f}s)"
+                if sleep_elapsed >= SLEEP_TIME_LIMIT:
+                    response["alert"] = "DROWSINESS ALERT: EYES CLOSED (>5.0s)!"
+            else:
+                state["sleep_start"] = None
+                response["eyes"] = "Open"
 
     return jsonify(response)
 
