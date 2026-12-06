@@ -5,110 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AI Exam Proctoring & Drowsiness Detection</title>
   <style>
-    body {
-      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-      background: #0f172a;
-      color: #f8fafc;
-      margin: 0;
-      padding: 20px;
-      text-align: center;
-    }
-    h1 {
-      color: #38bdf8;
-      margin-bottom: 5px;
-      font-size: 1.8rem;
-    }
-    .subtitle {
-      color: #94a3b8;
-      font-size: 0.95rem;
-      margin-bottom: 20px;
-    }
-    #startBtn {
-      background: #22c55e;
-      color: #000;
-      border: none;
-      padding: 12px 28px;
-      font-size: 1.1rem;
-      font-weight: bold;
-      border-radius: 8px;
-      cursor: pointer;
-      margin-bottom: 20px;
-      transition: 0.2s;
-    }
-    #startBtn:disabled {
-      background: #64748b;
-      color: #e2e8f0;
-      cursor: not-allowed;
-    }
-    .main-container {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 20px;
-      max-width: 1100px;
-      margin: 0 auto;
-    }
-    .video-box {
-      position: relative;
-      width: 640px;
-      max-width: 100%;
-      background: #1e293b;
-      border-radius: 12px;
-      overflow: hidden;
-      border: 3px solid #334155;
-    }
-    video {
-      width: 100%;
-      height: auto;
-      display: block;
-      transform: scaleX(-1);
-    }
-    #alertBanner {
-      position: absolute;
-      top: 15px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: rgba(220, 38, 38, 0.92);
-      color: white;
-      padding: 10px 20px;
-      border-radius: 8px;
-      font-weight: bold;
-      font-size: 1.1rem;
-      display: none;
-      z-index: 10;
-      white-space: nowrap;
-    }
-    .panel {
-      width: 340px;
-      max-width: 100%;
-      background: #1e293b;
-      padding: 18px;
-      border-radius: 12px;
-      text-align: left;
-      border: 1px solid #334155;
-    }
-    .status-item {
-      background: #0f172a;
-      padding: 10px 14px;
-      border-radius: 8px;
-      margin-bottom: 10px;
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.95rem;
-    }
+    body { font-family: 'Segoe UI', sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; text-align: center; }
+    h1 { color: #38bdf8; margin-bottom: 5px; font-size: 1.8rem; }
+    .subtitle { color: #94a3b8; font-size: 0.95rem; margin-bottom: 20px; }
+    #startBtn { background: #22c55e; color: #000; border: none; padding: 12px 28px; font-size: 1.1rem; font-weight: bold; border-radius: 8px; cursor: pointer; margin-bottom: 20px; }
+    #startBtn:disabled { background: #64748b; color: #e2e8f0; cursor: not-allowed; }
+    .main-container { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; max-width: 1100px; margin: 0 auto; }
+    .video-box { position: relative; width: 640px; max-width: 100%; background: #1e293b; border-radius: 12px; overflow: hidden; border: 3px solid #334155; }
+    video { width: 100%; height: auto; display: block; transform: scaleX(-1); }
+    #alertBanner { position: absolute; top: 15px; left: 50%; transform: translateX(-50%); background: rgba(220, 38, 38, 0.92); color: white; padding: 10px 20px; border-radius: 8px; font-weight: bold; font-size: 1.1rem; display: none; z-index: 10; white-space: nowrap; }
+    .panel { width: 340px; max-width: 100%; background: #1e293b; padding: 18px; border-radius: 12px; text-align: left; border: 1px solid #334155; }
+    .status-item { background: #0f172a; padding: 10px 14px; border-radius: 8px; margin-bottom: 10px; display: flex; justify-content: space-between; font-size: 0.95rem; }
     .ok { color: #4ade80; font-weight: bold; }
     .warn { color: #f87171; font-weight: bold; }
-    #evidenceContainer {
-      margin-top: 15px;
-      text-align: center;
-    }
-    #evidenceImg {
-      width: 100%;
-      border-radius: 8px;
-      border: 2px solid #ef4444;
-      display: none;
-      margin-top: 8px;
-    }
+    #evidenceImg { width: 100%; border-radius: 8px; border: 2px solid #ef4444; display: none; margin-top: 8px; }
   </style>
 </head>
 <body>
@@ -126,20 +36,10 @@
 
     <div class="panel">
       <h3 style="margin-top:0; color:#38bdf8;">Live Monitoring Status</h3>
-      <div class="status-item">
-        <span>Persons Detected:</span>
-        <span id="personStatus" class="ok">0</span>
-      </div>
-      <div class="status-item">
-        <span>Head Position:</span>
-        <span id="headStatus" class="ok">Forward</span>
-      </div>
-      <div class="status-item">
-        <span>Eye State:</span>
-        <span id="eyeStatus" class="ok">Open</span>
-      </div>
-
-      <div id="evidenceContainer">
+      <div class="status-item"><span>Persons Detected:</span><span id="personStatus" class="ok">0</span></div>
+      <div class="status-item"><span>Head Position:</span><span id="headStatus" class="ok">Forward</span></div>
+      <div class="status-item"><span>Eye State:</span><span id="eyeStatus" class="ok">Open</span></div>
+      <div style="margin-top:15px; text-align:center;">
         <div style="font-size:0.9rem; color:#94a3b8;">2-Person Violation Evidence:</div>
         <img id="evidenceImg" alt="Violation Evidence" />
         <div id="evidenceTime" style="font-size:0.8rem; color:#f87171; margin-top:4px;"></div>
@@ -156,30 +56,20 @@
     const video = document.getElementById("webcam");
     const alertBanner = document.getElementById("alertBanner");
     const videoBox = document.getElementById("videoBox");
-
     const personStatus = document.getElementById("personStatus");
     const headStatus = document.getElementById("headStatus");
     const eyeStatus = document.getElementById("eyeStatus");
-
     const evidenceImg = document.getElementById("evidenceImg");
     const evidenceTime = document.getElementById("evidenceTime");
     const captureCanvas = document.getElementById("captureCanvas");
 
-    let faceLandmarker;
-    let running = false;
-    let turnStartTime = null;
-    let eyesClosedStartTime = null;
-    let lastEvidenceTime = 0;
-
-    // Web Audio API Beep Alarm
+    let faceLandmarker, running = false, turnStartTime = null, eyesClosedStartTime = null, lastEvidenceTime = 0, lastBeepTime = 0;
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    let lastBeepTime = 0;
 
     function playAlarm() {
       const now = Date.now();
       if (now - lastBeepTime < 700) return;
       lastBeepTime = now;
-
       if (audioCtx.state === "suspended") audioCtx.resume();
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
@@ -194,16 +84,14 @@
 
     function captureEvidence() {
       const now = Date.now();
-      if (now - lastEvidenceTime < 4000) return; // Capture every 4s max
+      if (now - lastEvidenceTime < 4000) return;
       lastEvidenceTime = now;
-
       captureCanvas.width = video.videoWidth;
       captureCanvas.height = video.videoHeight;
       const ctx = captureCanvas.getContext("2d");
       ctx.translate(captureCanvas.width, 0);
       ctx.scale(-1, 1);
       ctx.drawImage(video, 0, 0);
-
       evidenceImg.src = captureCanvas.toDataURL("image/png");
       evidenceImg.style.display = "block";
       evidenceTime.textContent = "Captured at: " + new Date().toLocaleTimeString();
@@ -226,7 +114,7 @@
         startBtn.disabled = false;
         startBtn.textContent = "Start Proctoring";
       } catch (err) {
-        startBtn.textContent = "Model Error: Check Internet";
+        startBtn.textContent = "Error: " + err.message;
         console.error(err);
       }
     }
@@ -246,28 +134,15 @@
       }
     });
 
-    function triggerAlert(msg) {
-      alertBanner.textContent = "⚠️ " + msg;
-      alertBanner.style.display = "block";
-      videoBox.style.borderColor = "#ef4444";
-      playAlarm();
-    }
-
-    function clearAlert() {
-      alertBanner.style.display = "none";
-      videoBox.style.borderColor = "#22c55e";
-    }
-
     async function predictWebcam() {
       if (!running) return;
       const results = faceLandmarker.detectForVideo(video, performance.now());
       const faces = results.faceLandmarks || [];
       const blendshapes = results.faceBlendshapes || [];
       const now = performance.now();
-
       let activeAlert = null;
 
-      // 1. Instant 2-Person Detection
+      // 1. 2-Person Detection
       personStatus.textContent = faces.length;
       if (faces.length >= 2) {
         personStatus.className = "warn";
@@ -277,64 +152,63 @@
         personStatus.className = "ok";
       }
 
-      // 2. Side/Back Turn Detection (1.5s)
+      // 2. Side/Back Turn (1.5s)
       let lookingAway = false;
       if (faces.length === 0) {
-        lookingAway = true; // Turned completely back or left frame
+        lookingAway = true;
       } else {
         const lm = faces[0];
-        const nose = lm[1];
-        const leftCheek = lm[234];
-        const rightCheek = lm[454];
+        const nose = lm[1], leftCheek = lm[234], rightCheek = lm[454];
         const faceWidth = Math.abs(rightCheek.x - leftCheek.x);
         const noseOffset = Math.abs(nose.x - (leftCheek.x + rightCheek.x) / 2);
-        if (faceWidth > 0 && (noseOffset / faceWidth) > 0.28) {
-          lookingAway = true;
-        }
+        if (faceWidth > 0 && (noseOffset / faceWidth) > 0.28) lookingAway = true;
       }
 
       if (lookingAway) {
         if (!turnStartTime) turnStartTime = now;
-        const elapsed = ((now - turnStartTime) / 1000).toFixed(1);
-        headStatus.textContent = `Turned (${elapsed}s)`;
+        headStatus.textContent = `Turned (${((now - turnStartTime) / 1000).toFixed(1)}s)`;
         headStatus.className = "warn";
-        if (now - turnStartTime >= 1500 && !activeAlert) {
-          activeAlert = "LOOKING AWAY / SIDE TURN ALERT!";
-        }
+        if (now - turnStartTime >= 1500 && !activeAlert) activeAlert = "LOOKING AWAY / SIDE TURN ALERT!";
       } else {
         turnStartTime = null;
         headStatus.textContent = "Forward";
         headStatus.className = "ok";
       }
 
-      // 3. Closed-Eyes Drowsiness Detection (5.0s)
+      // 3. Closed-Eyes Drowsiness (5.0s)
       if (faces.length >= 1 && blendshapes.length >= 1) {
-        const categories = blendshapes[0].categories;
-        const leftBlink = categories.find(c => c.categoryName === "eyeBlinkLeft")?.score || 0;
-        const rightBlink = categories.find(c => c.categoryName === "eyeBlinkRight")?.score || 0;
-
+        const cats = blendshapes[0].categories;
+        const leftBlink = cats.find(c => c.categoryName === "eyeBlinkLeft")?.score || 0;
+        const rightBlink = cats.find(c => c.categoryName === "eyeBlinkRight")?.score || 0;
         if (leftBlink > 0.5 && rightBlink > 0.5) {
           if (!eyesClosedStartTime) eyesClosedStartTime = now;
-          const closedSec = ((now - eyesClosedStartTime) / 1000).toFixed(1);
-          eyeStatus.textContent = Closed (${closedSec}s);
-eyeStatus.className = "warn";
-if (now - eyesClosedStartTime >= 5000 && !activeAlert) {
-activeAlert = "DROWSINESS ALERT: WAKE UP!";
-}
-} else {
-eyesClosedStartTime = null;
-eyeStatus.textContent = "Open";
-eyeStatus.className = "ok";
-}
-} else {
-eyesClosedStartTime = null;
-eyeStatus.textContent = "-";
-}
-if (activeAlert) {
-triggerAlert(activeAlert);
-} else {
-clearAlert();
-}
-requestAnimationFrame(predictWebcam);
-}
-initModel()
+          eyeStatus.textContent = `Closed (${((now - eyesClosedStartTime) / 1000).toFixed(1)}s)`;
+          eyeStatus.className = "warn";
+          if (now - eyesClosedStartTime >= 5000 && !activeAlert) activeAlert = "DROWSINESS ALERT: WAKE UP!";
+        } else {
+          eyesClosedStartTime = null;
+          eyeStatus.textContent = "Open";
+          eyeStatus.className = "ok";
+        }
+      } else {
+        eyesClosedStartTime = null;
+        eyeStatus.textContent = "-";
+      }
+
+      if (activeAlert) {
+        alertBanner.textContent = "⚠️ " + activeAlert;
+        alertBanner.style.display = "block";
+        videoBox.style.borderColor = "#ef4444";
+        playAlarm();
+      } else {
+        alertBanner.style.display = "none";
+        videoBox.style.borderColor = "#22c55e";
+      }
+
+      requestAnimationFrame(predictWebcam);
+    }
+
+    initModel();
+  </script>
+</body>
+</html>
